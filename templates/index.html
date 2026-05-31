@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <title>HUST Traffic Flow Optimizer</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .gradient-header { background: linear-gradient(90deg, #fe1038 0%, #fc6464 100%); }
+        .result-card { transition: all 0.3s ease; }
+        .bar-fill { transition: width 0.8s cubic-bezier(0.22, 1, 0.36, 1); }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+    <header class="gradient-header text-white p-6 shadow-md">
+        <div class="max-w-6xl mx-auto flex justify-between items-center">
+            <h1 class="text-2xl font-bold tracking-tight">URBAN TRAFFIC FLOW</h1>
+            <span class="text-sm bg-yellow-500 px-3 py-1 rounded-full border border-blue-300">HUST PROJEK</span>
+        </div>
+    </header>
+
+    <main class="max-w-6xl mx-auto p-8 grid grid-cols-1 md:grid-cols-3 gap-8">
+        <div class="bg-white p-6 rounded-2xl shadow-sm border">
+            <h2 class="text-lg font-bold text-gray-800 mb-6 flex items-center">
+                <span class="mr-2 text-yellow-500">📍</span> Cấu hình lộ trình
+            </h2>
+            <div class="space-y-4">
+                <div>
+                    <label class="text-xs font-bold text-gray-400 uppercase">Điểm bắt đầu (Source)</label>
+                    <input type="number" id="src" value="0" class="w-full mt-1 p-3 bg-gray-50 border rounded-xl outline-none focus:ring-2 focus:ring-blue-400">
+                </div>
+                <div>
+                    <label class="text-xs font-bold text-gray-400 uppercase">Điểm kết thúc (Sink)</label>
+                    <input type="number" id="snk" value="5" class="w-full mt-1 p-3 bg-gray-50 border rounded-xl outline-none focus:ring-2 focus:ring-blue-400">
+                </div>
+                <button onclick="solve()" class="w-full bg-yellow-500 hover:bg-red-600 text-white font-bold py-3 rounded-xl shadow-lg shadow-yellow-50 transition-all">
+                    PHÂN TÍCH HỆ THỐNG
+                </button>
+            </div>
+        </div>
+
+        <div class="md:col-span-2 space-y-6">
+            <div id="resultBox" class="hidden result-card bg-white p-8 rounded-2xl shadow-sm border border-green-100">
+
+                <!-- Max Flow -->
+                <div class="flex justify-between items-end mb-8">
+                    <div>
+                        <p class="text-sm text-gray-500 font-medium">Lưu lượng xe tối đa</p>
+                        <h3 id="flowVal" class="text-4xl font-black text-green-600">0</h3>
+                    </div>
+                    <span class="text-green-600 font-bold">Xe / giờ</span>
+                </div>
+
+                <!-- PERFORMANCE BLOCK -->
+                <div class="border-t pt-6 mb-6">
+                    <h4 class="text-sm font-bold text-gray-500 uppercase tracking-widest mb-4">⏱ Performance Test</h4>
+
+                    <!-- 3 KPI nhỏ -->
+                    <div class="grid grid-cols-3 gap-3 mb-5">
+                        <div class="bg-gray-50 rounded-xl p-3 border text-center">
+                            <p class="text-xs text-gray-400 uppercase font-bold mb-1">Microseconds</p>
+                            <p id="perf-us" class="text-xl font-black text-red-500">—</p>
+                            <p class="text-xs text-gray-400">μs</p>
+                        </div>
+                        <div class="bg-gray-50 rounded-xl p-3 border text-center">
+                            <p class="text-xs text-gray-400 uppercase font-bold mb-1">Milliseconds</p>
+                            <p id="perf-ms" class="text-xl font-black text-gray-700">—</p>
+                            <p class="text-xs text-gray-400">ms</p>
+                        </div>
+                        <div class="bg-gray-50 rounded-xl p-3 border text-center">
+                            <p class="text-xs text-gray-400 uppercase font-bold mb-1">Đánh giá</p>
+                            <p id="perf-badge" class="text-sm font-black mt-2">—</p>
+                        </div>
+                    </div>
+
+                    <!-- Progress bar -->
+                    <div class="flex items-center gap-3">
+                        <span class="text-xs text-gray-400 w-8">0ms</span>
+                        <div class="flex-1 bg-gray-100 rounded-full h-3 overflow-hidden">
+                            <div id="perf-bar" class="bar-fill h-3 rounded-full w-0 bg-green-400"></div>
+                        </div>
+                        <span class="text-xs text-gray-400 w-14 text-right">500ms</span>
+                    </div>
+                    <p id="perf-verdict" class="text-xs text-gray-400 mt-2 italic text-right"></p>
+                </div>
+
+                <!-- Congested roads -->
+                <div class="border-t pt-6">
+                    <h4 class="text-sm font-bold text-red-500 uppercase tracking-widest mb-4 italic">Đường có nguy cơ ùn tắc</h4>
+                    <div class="max-h-[500px] overflow-y-auto rounded-xl border border-gray-100 shadow-inner">
+                        <table class="w-full text-left border-collapse">
+                            <thead class="bg-gray-50">
+                                <tr>
+                                    <th class="p-4 text-xs font-bold text-gray-400 uppercase">Tên tuyến đường</th>
+                                    <th class="p-4 text-xs font-bold text-gray-400 uppercase">Trạng thái</th>
+                                </tr>
+                            </thead>
+                            <tbody id="congestedList" class="divide-y divide-gray-100"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+    </main>
+
+    <script>
+        async function solve() {
+            const sourceVal = parseInt(document.getElementById('src').value);
+            const sinkVal   = parseInt(document.getElementById('snk').value);
+
+            try {
+                const response = await fetch('/api/solve', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ source: sourceVal, sink: sinkVal })
+                });
+
+                if (!response.ok) {
+                    const errData = await response.json();
+                    throw new Error(errData.error || "Lỗi không xác định từ server");
+                }
+
+                const data = await response.json();
+
+                // Max Flow
+                document.getElementById('resultBox').classList.remove('hidden');
+                document.getElementById('flowVal').innerText = data.max_flow.toLocaleString();
+
+                // Performance
+                const us = data.exec_time_us;
+                const ms = data.exec_time_ms;
+
+                document.getElementById('perf-us').innerText = us.toFixed(2);
+                document.getElementById('perf-ms').innerText = ms.toFixed(4);
+
+                const bar     = document.getElementById('perf-bar');
+                const badge   = document.getElementById('perf-badge');
+                const verdict = document.getElementById('perf-verdict');
+                
+                let pct, barColor, badgeHTML, verdictText;
+
+                if (ms <= 100) {
+                    // MỨC XANH: 0ms -> 100ms 
+                    pct         = Math.max(4, (ms / 100) * 35);
+                    barColor    = 'bg-green-400';
+                    badgeHTML   = '<span class="text-green-500">✓ NHANH</span>';
+                    verdictText = 'Thuật toán hoàn thành trong vùng tối ưu.';
+
+                } else if (ms <= 500) {
+                    // MỨC VÀNG: 100ms -> 500ms     
+                    pct         = 35 + ((ms - 100) / 400) * 50;
+                    barColor    = 'bg-yellow-400';
+                    badgeHTML   = '<span class="text-yellow-500">⚠ TRUNG BÌNH</span>';
+                    verdictText = 'Hiệu suất chấp nhận được.';
+                } else {
+                    // MỨC ĐỎ: >500ms
+                    pct         = 85 + Math.min((ms - 500) / 1500 * 15, 15);
+                    barColor    = 'bg-red-400';     
+                    badgeHTML   = '<span class="text-red-500">✗ CHẬM</span>';
+                    verdictText = 'Thời gian cao — xem xét tối ưu thêm'
+
+                }
+
+                bar.className = 'bar-fill h-3 rounded-full ' + barColor;
+                badge.innerHTML = badgeHTML;
+                verdict.innerText = verdictText;
+                requestAnimationFrame(() => {
+                    requestAnimationFrame(() => { bar.style.width = pct + '%'; });
+                });
+
+                // Congested list 
+                const list = document.getElementById('congestedList');
+                if (!data.congested || data.congested.length === 0) {
+                    list.innerHTML = '<tr><td colspan="2" class="p-4 text-center text-gray-400 italic">Không có xe lưu thông trên mạng lưới</td></tr>';
+                } else {
+                    // THUẬT TOÁN SẮP XẾP ƯU TIÊN
+                    data.congested.sort((a, b) => {
+                        const aTack = (a.flow >= a.cap) ? 1 : 0;
+                        const bTack = (b.flow >= b.cap) ? 1 : 0;
+                        
+                        // Đưa đường tắc lên đầu
+                        if (aTack !== bTack) return bTack - aTack; 
+                        
+                        // Nếu cùng trạng thái, xếp theo lưu lượng xe lớn xếp trước
+                        return b.flow - a.flow; 
+                    });
+
+                    // TỐI ƯU HIỂN THỊ 
+                    const displayData = data.congested.slice(0, 500);
+
+                    // VẼ GIAO DIỆN
+                    list.innerHTML = displayData.map(item => {
+                        if (item.flow >= item.cap) {
+                            return `
+                                <tr class="hover:bg-red-50 transition">
+                                    <td class="p-4 font-semibold text-gray-700">🚗 ${item.name}</td>
+                                    <td class="p-4">
+                                        <span class="px-3 py-1 bg-red-100 text-red-600 rounded-full text-xs font-black shadow-sm">
+                                            ÙN TẮC (${item.flow}/${item.cap})
+                                        </span>
+                                    </td>
+                                </tr>
+                            `;
+                        } else {
+                            return `
+                                <tr class="hover:bg-green-50 transition">
+                                    <td class="p-4 font-semibold text-gray-700">🚙 ${item.name}</td>
+                                    <td class="p-4">
+                                        <span class="px-3 py-1 bg-green-100 text-green-600 rounded-full text-xs font-black shadow-sm">
+                                            THÔNG THOÁNG (${item.flow}/${item.cap})
+                                        </span>
+                                    </td>
+                                </tr>
+                            `;
+                        }
+                    }).join('');
+                }
+
+            } catch (error) {
+                alert(error.message);
+                document.getElementById('resultBox').classList.add('hidden');
+            }
+        }
+    </script>
+</body>
+</html>
